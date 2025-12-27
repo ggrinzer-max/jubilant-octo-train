@@ -1,0 +1,74 @@
+--[[
+Roblox Movement Predictor (Executor-Friendly)
+Visual-only prediction for other players, safe, shows chat message
+Author: YourName
+--]]
+
+-- Services
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Stats = game:GetService("Stats")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local LocalPlayer = Players.LocalPlayer
+
+-- Config
+local MAX_PREDICTION = 0.15    -- Max prediction time in seconds
+local SMOOTHNESS = 0.1         -- How smooth visual correction is (0-1)
+
+local lastData = {}
+
+-- Function: Send message in chat
+local function sendChatMessage(msg)
+    local ChatEvent = ReplicatedStorage:FindFirstChild("DefaultChatSystemChatEvents")
+    if ChatEvent then
+        local SayMessageRequest = ChatEvent:FindFirstChild("SayMessageRequest")
+        if SayMessageRequest and SayMessageRequest:IsA("RemoteEvent") then
+            pcall(function()
+                SayMessageRequest:FireServer(msg, "All")
+            end)
+        end
+    end
+end
+
+-- Notify user in chat
+sendChatMessage("[INFO] Movement prediction active ✅")
+
+-- Function: Get current ping in seconds
+local function getPing()
+    local pingStat = Stats.Network.ServerStatsItem:FindFirstChild("Data Ping")
+    if pingStat and pingStat:IsA("StatsItem") then
+        return math.clamp(pingStat:GetValue() / 1000, 0, MAX_PREDICTION)
+    end
+    return 0.1
+end
+
+-- Main loop: Predict player positions
+RunService.RenderStepped:Connect(function(dt)
+    local predictionTime = getPing()
+    
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer and player.Character then
+            local hrp = player.Character:FindFirstChild("HumanoidRootPart")
+            if hrp and hrp:IsA("BasePart") then
+                local last = lastData[player]
+                
+                if last then
+                    local velocity = (hrp.Position - last.pos) / last.dt
+                    local predictedPos = hrp.Position + velocity * predictionTime
+                    
+                    -- Smoothly move the HRP slightly to prevent invisibility
+                    hrp.CFrame = hrp.CFrame:Lerp(CFrame.new(predictedPos), SMOOTHNESS)
+                end
+
+                -- Store last position
+                lastData[player] = {
+                    pos = hrp.Position,
+                    dt = math.max(dt, 1/60)
+                }
+            end
+        end
+    end
+end)
+
+print("[Movement Prediction] Script loaded successfully!")
